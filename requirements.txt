@@ -18,3 +18,7 @@ gspread
 deepmerge
 absl-py
 pyyaml
+mcp
+uvicorn
+starlette
+google-cloud-run

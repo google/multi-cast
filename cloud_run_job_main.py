@@ -82,7 +82,7 @@ def build_merged_params(
     )
 
   # Merge global payload configuration
-  utils._dict_merge(current_params, payload_dict)
+  utils.dict_merge(current_params, payload_dict)
 
   # Retrieve and merge task-specific parameters based on Cloud Run Task Index
   task_params_str = environ.get("taskParameters") or environ.get(
@@ -94,7 +94,7 @@ def build_merged_params(
       if isinstance(tasks_list, list):
         task_index = int(environ.get("CLOUD_RUN_TASK_INDEX", 0))
         if 0 <= task_index < len(tasks_list):
-          utils._dict_merge(current_params, tasks_list[task_index])
+          utils.dict_merge(current_params, tasks_list[task_index])
           logging.info(
               "Merged task-specific parameters for task index: %d", task_index
           )

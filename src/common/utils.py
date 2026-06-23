@@ -17,6 +17,7 @@
 Abstracts loading parameters and strictly validating context tags.
 """
 
+import json
 import os
 from typing import Any, Dict, Optional
 
@@ -27,7 +28,7 @@ from google.cloud import storage
 import yaml
 
 
-def _dict_merge(dct: Dict[str, Any], merge_dct: Dict[str, Any]) -> None:
+def dict_merge(dct: Dict[str, Any], merge_dct: Dict[str, Any]) -> None:
   """Recursively merges merge_dct into dct.
 
   Existing dictionaries are updated recursively. Other values in dct are
@@ -39,7 +40,7 @@ def _dict_merge(dct: Dict[str, Any], merge_dct: Dict[str, Any]) -> None:
   """
   for k, v in merge_dct.items():
     if k in dct and isinstance(dct[k], dict) and isinstance(v, dict):
-      _dict_merge(dct[k], v)
+      dict_merge(dct[k], v)
     else:
       dct[k] = v
 
@@ -63,7 +64,6 @@ def load_run_params(config_path: str = "params.yaml") -> Dict[str, Any]:
   Raises:
       FileNotFoundError: if neither config_path nor base configuration exists.
   """
-  params = {}
   if os.path.exists(config_path):
     logging.info("Loading primary configuration file: %s", config_path)
     with open(config_path, "r") as f:
@@ -96,7 +96,7 @@ def load_run_params(config_path: str = "params.yaml") -> Dict[str, Any]:
     )
     with open(local_config_path, "r") as lf:
       local_params = yaml.safe_load(lf) or {}
-      _dict_merge(params, local_params)
+      dict_merge(params, local_params)
 
   return params
 
@@ -129,6 +129,65 @@ def get_date_col(params: Dict[str, Any]) -> str:
 def get_val_col(params: Dict[str, Any]) -> str:
   """Retrieves the configured prediction value column name."""
   return params.get("default", {}).get("prediction_column", "spend")
+
+
+def get_forecasting_summary(
+    tag: str, config_path: str = "params.yaml", preview_rows: int = 30
+) -> Dict[str, Any]:
+  """Aggregates execution metrics and consolidated forecasting data for external access.
+
+  Args:
+      tag: Target context descriptor tag.
+      config_path: Configuration file path descriptor.
+      preview_rows: Number of consolidated preview data rows to return.
+
+  Returns:
+      Dictionary mapping model accuracy metrics and comparative data previews.
+  """
+  if os.path.exists(config_path):
+    logging.info("Loading primary configuration file: %s", config_path)
+    with open(config_path, "r") as f:
+      params = yaml.safe_load(f) or {}
+  else:
+    params = load_run_params(config_path)
+
+  data_config = params.get("data", {})
+
+  summary = {"tag": tag, "metrics": {}, "consolidated_preview": []}
+
+  # Gather metrics across available modeling engines
+  eval_folder = data_config.get("evaluate_folder", "data/evaluate")
+  for engine in ["prophet", "timesfm", "arima_plus"]:
+    metric_file = os.path.join(eval_folder, engine, f"{tag}_metrics.json")
+    if os.path.exists(metric_file):
+      try:
+        with open(metric_file, "r") as mf:
+          summary["metrics"][engine] = json.load(mf)
+      except (json.JSONDecodeError, OSError) as e:
+        logging.warning("Failed to read metrics for %s: %s", engine, e)
+
+  # Gather consolidated forecasting preview
+  collect_folder = data_config.get(
+      "collect_forecasts_folder", "data/collect_forecasts"
+  )
+  collect_file = os.path.join(collect_folder, f"{tag}.csv")
+  if os.path.exists(collect_file):
+    try:
+      with open(collect_file, "r") as cf:
+        # Slice preview_rows + 1 lines to include the header row perfectly
+        lines = [
+            line.strip().split(",")
+            for line in cf.readlines()[: preview_rows + 1]
+        ]
+        if lines:
+          headers = lines[0]
+          summary["consolidated_preview"] = [
+              dict(zip(headers, row)) for row in lines[1:]
+          ]
+    except OSError as e:
+      logging.warning("Failed to read consolidated preview for %s: %s", tag, e)
+
+  return summary
 
 
 def upload_to_gcs(

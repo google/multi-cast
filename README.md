@@ -32,6 +32,7 @@ multi_cast/ (Project Root)
 ├── Dockerfile                # Container definition for Cloud Build / standalone runtimes
 ├── cloud_run_job_main.py     # Serverless Cloud Run batch execution entrypoint
 ├── cloud_run_job_main_test.py# Unit test suite for the batch entrypoint
+├── mcp_server.py            # AI-friendly MCP microservice wrapper
 ├── dvc.yaml                  # Main DVC pipeline orchestration DAG definition
 ├── params_base.yaml          # Immutable baseline pipeline hyperparameter template
 ├── env.yaml                  # Environment execution tracking configuration
@@ -140,30 +141,41 @@ dvc repro
 cleaning, parallel multi-model forecasting, and macro dashboard visualization.
 All heavy execution caches and output artifacts are cleanly preserved.*
 
---------------------------------------------------------------------------------
+### Step 3: Local MCP Server Execution (For AI Integration)
 
-## Cloud Run Serverless Batch Deployment
-
-The project is engineered for seamless, high-concurrency serverless batch
-execution on Google Cloud Run Jobs.
-
-When deploying via the helper suite (`./export_and_deploy.sh`), a pristine
-`sanitized_export/` directory is generated. The platform supports two primary
-cloud deployment avenues:
-
-### Option A (Recommended): Direct Cloud Run Jobs Source Deployment
-
-Leveraging Google Cloud Serverless Buildpacks, the platform instantly recognizes
-the injected `main.py` symlink and `.python-version` files, automatically
-packaging and deploying the job without requiring a manual container build.
-
-Resource allocations are dynamically loaded from `cloud_run_deploy.env`. You can
-also override these allocations on the fly via environment variables:
+To expose this forecasting suite as a Model Context Protocol (MCP) server for
+local LLM assistants or Agentic workflows:
 
 ```bash
-# Deploy directly from the sanitized export context
-JOB_MEMORY=8Gi gcloud run jobs deploy multi-cast-batch-job \
-    --source sanitized_export/ \
+uv run python mcp_server.py
+```
+
+*The server starts in standard `stdio` transport mode, ready to receive standard
+handshake protocols from external agent drivers.*
+
+--------------------------------------------------------------------------------
+
+## Cloud Run Serverless Multi-Modal Deployment
+
+The platform is engineered for seamless scalability on Google Cloud, supporting
+both batched offline workload and real-time agentic interactions.
+
+When deploying, a pristine `sanitized_export/` directory is generated. The
+platform supports two runtime modes utilizing the same unified container
+artifact:
+
+### Mode A: Cloud Run Jobs (High Concurrency Batched Calculations)
+
+Leveraging Google Cloud Serverless Buildpacks, the platform packages the job
+sequentially to fulfill high throughput processing of partitioned forecast
+scenarios (e.g., partitioned by task indices).
+
+Resource allocations are dynamically loaded from `cloud_run_deploy.env`.
+
+```bash
+# Direct source deployment for Batch Mode
+gcloud run jobs deploy multi-cast-batch-job \
+    --source . \
     --region us-central1 \
     --cpu 2 \
     --memory 4Gi \
@@ -172,11 +184,28 @@ JOB_MEMORY=8Gi gcloud run jobs deploy multi-cast-batch-job \
     --task-timeout 3600s
 ```
 
-### Option B: Cloud Build Container Submission
+### Mode B: Cloud Run Services (Real-time MCP Agent Sidecar)
 
-To submit the build context to Google Cloud Build for custom container registry
-archiving:
+For always-on, low-latency agentic handshakes, the entrypoint can be overwritten
+to launch the MCP server instead of the batch job.
 
 ```bash
-gcloud builds submit --tag us-central1-docker.pkg.dev/YOUR_PROJECT_ID/YOUR_REGISTRY/batch-job:latest sanitized_export/
+# Direct source deployment for Real-time Service Mode (Serving Agents)
+gcloud run deploy multi-cast-mcp-service \
+    --source . \
+    --command="python" \
+    --args="mcp_server.py" \
+    --region us-central1 \
+    --timeout=3600s \
+    --cpu=2 \
+    --memory=4Gi
+```
+
+### Registry Submission Options
+
+To submit the build context directly to Google Cloud Build for custom container
+registry archiving:
+
+```bash
+gcloud builds submit --tag us-central1-docker.pkg.dev/YOUR_PROJECT_ID/YOUR_REGISTRY/forecasting-core:latest .
 ```

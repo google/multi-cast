@@ -13,7 +13,7 @@
 # limitations under the License.
 
 tag: <INSERT_TAG>
-data_filter: <INSERT_DATA_FILTER>
+data_filter: "index == index"
 generate_forecast:
   end_date: <INSERT_END_DATE>
   start_date: <INSERT_START_DATE>

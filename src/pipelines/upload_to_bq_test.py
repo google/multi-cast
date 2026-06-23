@@ -34,6 +34,10 @@ class UploadToBqTest(googletest.TestCase):
     self.patcher.setUp()
     self.fs = self.patcher.fs
     self.addCleanup(self.patcher.tearDown)
+    # Global context mock for BigQuery Client to preserve clean test signatures
+    self.mock_client_cls = self.enterContext(
+        mock.patch.object(bigquery, "Client", autospec=True)
+    )
 
   def test_calculate_file_md5_success(self):
     data = b"test_content"
@@ -42,10 +46,9 @@ class UploadToBqTest(googletest.TestCase):
     self.assertEqual(checksum, "27565f9a57c128674736aa644012ce67")
     self.assertEqual(file_obj.tell(), 0)
 
-  @mock.patch.object(bigquery, "Client", autospec=True)
-  def test_execute_bigquery_load_success(self, mock_client_cls):
+  def test_execute_bigquery_load_success(self):
     mock_client = mock.Mock()
-    mock_client_cls.return_value = mock_client
+    self.mock_client_cls.return_value = mock_client
     mock_job = mock.Mock()
     mock_client.load_table_from_file.return_value = mock_job
     mock_table = mock.Mock()
@@ -65,10 +68,7 @@ class UploadToBqTest(googletest.TestCase):
 
   @mock.patch.object(utils, "upload_to_gcs", autospec=True)
   @mock.patch.object(upload_to_bq, "execute_bigquery_load", autospec=True)
-  @mock.patch.object(bigquery, "Client", autospec=True)
-  def test_upload_target_dataset_success(
-      self, mock_execute_load, mock_upload
-  ):
+  def test_upload_target_dataset_success(self, mock_execute_load, mock_upload):
     mock_execute_load.return_value = 10
     os.makedirs("data/clean", exist_ok=True)
     self.fs.create_file(
